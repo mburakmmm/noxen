@@ -25,6 +25,37 @@ from nox.bigint import BigInt, BigIntError
 from nox.db import Row
 from nox.json import JsonError, JsonWriter
 
+__all__: list[str] = [
+    "MODE_REQUIRED",
+    "MODE_REQUIRED_NULLABLE",
+    "MODE_OPTIONAL",
+    "MODE_OPTIONAL_NULLABLE",
+    "POLICY_FORBID",
+    "POLICY_IGNORE",
+    "POLICY_ALLOW",
+    "COERCION_STRICT",
+    "COERCION_LAX",
+    "UnknownPolicy",
+    "CoercionMode",
+    "PresenceMode",
+    "Field",
+    "Schema",
+    "UnionSchema",
+    "auto_schema",
+    "schema_from_class",
+    "auto_schema_internal",
+    "validate_string_value",
+    "validate_int_value",
+    "validate_float_value",
+    "validate_decimal_value",
+    "validate_bigint_value",
+    "parse_decimal_str",
+    "parse_bigint_str",
+    "try_coerce_int",
+    "try_coerce_float",
+    "try_coerce_bool",
+]
+
 type ValidatorFn = (ValidatedData) -> list[FieldError]
 
 # Presence modes
@@ -41,6 +72,22 @@ POLICY_ALLOW: int = 2
 # Coercion modes
 COERCION_STRICT: int = 0
 COERCION_LAX: int = 1
+
+# Flat (zero-allocation scalar-tag) enum equivalents for fluent typed ergonomics (Nox v2.2.61+)
+enum UnknownPolicy:
+    Forbid
+    Ignore
+    Allow
+
+enum CoercionMode:
+    Strict
+    Lax
+
+enum PresenceMode:
+    Required
+    RequiredNullable
+    Optional
+    OptionalNullable
 
 def _describe_json_kind(v: JsonValue) -> str:
     if nox.json.is_null(v):
@@ -330,18 +377,20 @@ def _validate_bigint_value(field: Field, full_path: str, bv: BigInt, err_list: l
     if field.is_secret:
         actual_repr = "[REDACTED]"
     if field.has_min_big:
+        cmp_min: int = bv.cmp(field.min_big_val)
         if field.is_exclusive_min:
-            if bv <= field.min_big_val:
+            if cmp_min <= 0:
                 err_list.append(FieldError(full_path, CODE_OUT_OF_RANGE, "Field '" + full_path + "' must be strictly greater than " + field.min_big_val.to_str(), "> " + field.min_big_val.to_str(), actual_repr))
         else:
-            if bv < field.min_big_val:
+            if cmp_min < 0:
                 err_list.append(FieldError(full_path, CODE_OUT_OF_RANGE, "Field '" + full_path + "' must be at least " + field.min_big_val.to_str(), ">= " + field.min_big_val.to_str(), actual_repr))
     if field.has_max_big:
+        cmp_max: int = bv.cmp(field.max_big_val)
         if field.is_exclusive_max:
-            if bv >= field.max_big_val:
+            if cmp_max >= 0:
                 err_list.append(FieldError(full_path, CODE_OUT_OF_RANGE, "Field '" + full_path + "' must be strictly less than " + field.max_big_val.to_str(), "< " + field.max_big_val.to_str(), actual_repr))
         else:
-            if bv > field.max_big_val:
+            if cmp_max > 0:
                 err_list.append(FieldError(full_path, CODE_OUT_OF_RANGE, "Field '" + full_path + "' must be at most " + field.max_big_val.to_str(), "<= " + field.max_big_val.to_str(), actual_repr))
 
 def _toml_to_json(v: TomlValue) -> str:
@@ -617,6 +666,27 @@ class Field:
 
     def is_required(self: Field) -> bool:
         return self.mode == MODE_REQUIRED or self.mode == MODE_REQUIRED_NULLABLE
+
+    def with_presence(self: Field, m: PresenceMode) -> Field:
+        match m:
+            case PresenceMode.Required:
+                self.mode = MODE_REQUIRED
+            case PresenceMode.RequiredNullable:
+                self.mode = MODE_REQUIRED_NULLABLE
+            case PresenceMode.Optional:
+                self.mode = MODE_OPTIONAL
+            case PresenceMode.OptionalNullable:
+                self.mode = MODE_OPTIONAL_NULLABLE
+        return self
+
+    def presence_mode(self: Field) -> PresenceMode:
+        if self.mode == MODE_REQUIRED_NULLABLE:
+            return PresenceMode.RequiredNullable
+        if self.mode == MODE_OPTIONAL:
+            return PresenceMode.Optional
+        if self.mode == MODE_OPTIONAL_NULLABLE:
+            return PresenceMode.OptionalNullable
+        return PresenceMode.Required
 
     def default_s(self: Field, v: str) -> Field:
         self.has_default = True
@@ -1073,6 +1143,36 @@ class Schema:
 
     def set_coercion(self: Schema, mode: int) -> None:
         self.coercion = mode
+
+    def with_policy(self: Schema, p: UnknownPolicy) -> Schema:
+        match p:
+            case UnknownPolicy.Forbid:
+                self.policy = POLICY_FORBID
+            case UnknownPolicy.Ignore:
+                self.policy = POLICY_IGNORE
+            case UnknownPolicy.Allow:
+                self.policy = POLICY_ALLOW
+        return self
+
+    def with_coercion(self: Schema, c: CoercionMode) -> Schema:
+        match c:
+            case CoercionMode.Strict:
+                self.coercion = COERCION_STRICT
+            case CoercionMode.Lax:
+                self.coercion = COERCION_LAX
+        return self
+
+    def unknown_policy(self: Schema) -> UnknownPolicy:
+        if self.policy == POLICY_IGNORE:
+            return UnknownPolicy.Ignore
+        if self.policy == POLICY_ALLOW:
+            return UnknownPolicy.Allow
+        return UnknownPolicy.Forbid
+
+    def coercion_mode(self: Schema) -> CoercionMode:
+        if self.coercion == COERCION_LAX:
+            return CoercionMode.Lax
+        return CoercionMode.Strict
 
     def set_max_depth(self: Schema, depth: int) -> None:
         self.max_depth = depth
@@ -2011,7 +2111,10 @@ class Schema:
         except JsonError as e:
             data: ValidatedData = ValidatedData()
             errs: list[FieldError] = []
-            errs.append(FieldError("root", CODE_INVALID_JSON, "Malformed JSON syntax: " + e.message, "valid JSON", "syntax error"))
+            if nox.strings.contains(e.message, "nesting depth exceeds"):
+                errs.append(FieldError("root", CODE_RECURSION_LIMIT, "Maximum JSON nesting depth exceeded: " + e.message, "depth <= 32", "depth > 32"))
+            else:
+                errs.append(FieldError("root", CODE_INVALID_JSON, "Malformed JSON syntax: " + e.message, "valid JSON", "syntax error"))
             return ValidationResult(False, data, errs)
 
     def validate_toml(self: Schema, toml_str: str) -> ValidationResult:
@@ -3649,7 +3752,10 @@ class UnionSchema:
         except JsonError as e:
             data: ValidatedData = ValidatedData()
             errs: list[FieldError] = []
-            errs.append(FieldError("root", CODE_INVALID_JSON, "Malformed JSON syntax: " + e.message, "valid JSON", "syntax error"))
+            if nox.strings.contains(e.message, "nesting depth exceeds"):
+                errs.append(FieldError("root", CODE_RECURSION_LIMIT, "Maximum JSON nesting depth exceeded: " + e.message, "depth <= 32", "depth > 32"))
+            else:
+                errs.append(FieldError("root", CODE_INVALID_JSON, "Malformed JSON syntax: " + e.message, "valid JSON", "syntax error"))
             return ValidationResult(False, data, errs)
 
     def validate_data(self: UnionSchema, data: ValidatedData) -> ValidationResult:

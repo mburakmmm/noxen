@@ -5,6 +5,26 @@ All notable changes to **Noxen** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-06
+
+### Added
+- **Zero-Allocation Flat Enums (`UnknownPolicy`, `CoercionMode`, `PresenceMode`)**:
+  - Added scalar-tag flat enums (`v2.2.61+`) and fluent typed helpers (`Schema.with_policy`, `Schema.with_coercion`, `Schema.unknown_policy`, `Schema.coercion_mode`, `Field.with_presence`, `Field.presence_mode`) in `schema.nox`, re-exported through `fields.nox`, `noxen.nox`, `noxen/schema.nox`, and `noxen/fields.nox` while keeping all `POLICY_*`, `COERCION_*`, and `MODE_*` constants intact.
+- **Nox 2.2.194 Feature & Parity Coverage**:
+  - Added `tests/unit/nox_2_2_194_features_test.nox` and added it as the 16th target in `scripts/verify_backend_parity.py` covering flat enums, `nox.test.assert_false`, `_ = ...` discard assignments, >32-level JSON nesting classification, `BigInt.cmp` bounds, `Decimal`/`Unicode` fast paths, embedded NUL round-trips (`v2.2.190`), and complete `__all__` facade imports.
+
+### Changed
+- **Complete `__all__` API Encapsulation (`v2.2.63+`)**:
+  - Added explicit compile-time `__all__` export lists to `errors.nox`, `schema.nox`, `fields.nox`, `csv_adapter.nox`, `protobuf_adapter.nox`, and top-level facade `noxen.nox` (adding missing `CODE_INVALID_PROTOBUF` and new enum re-exports).
+- **Explicit JSON Nesting Depth Limit Classification (`v2.2.152+`) & `BigInt.cmp` (`v2.2.158+`)**:
+  - Updated `Schema.validate_json` and `UnionSchema.validate_json` to classify `nox.json.parse` nesting depth rejections (> 32 levels) under `CODE_RECURSION_LIMIT` instead of `CODE_INVALID_JSON`.
+  - Updated `_validate_bigint_value` in `schema.nox` to use `BigInt.cmp` directly.
+- **CI Toolchain Baseline (`noxc 2.2.194`)**:
+  - Updated `.github/workflows/ci.yml`, `README.md`, and `docs/compatibility.md` to `noxc 2.2.194`.
+
+### Fixed
+- Fixed 3 stale constant names in `tests/unit/api_compatibility_test.nox` (`CODE_INVALID_EMAIL`, `CODE_UNEXPECTED_NULL`, `CODE_RECURSION_LIMIT`) uncovered when enforcing `__all__` on `errors.nox`.
+
 ## [0.12.1] - 2026-11-21
 
 ### Fixed

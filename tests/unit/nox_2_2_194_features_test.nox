@@ -1,0 +1,183 @@
+# tests/unit/nox_2_2_194_features_test.nox
+# Verifies Nox v2.2.39-v2.2.194 language, stdlib, and runtime integrations in Noxen.
+
+import nox.test
+import nox.bigint
+import nox.decimal
+import nox.strings
+import noxen
+import errors
+import fields
+import schema
+import csv_adapter
+import protobuf_adapter
+
+from nox.bigint import BigInt
+from nox.decimal import Decimal
+from noxen import (
+    Schema,
+    UnionSchema,
+    Field,
+    UnknownPolicy,
+    CoercionMode,
+    PresenceMode,
+    POLICY_FORBID,
+    POLICY_IGNORE,
+    POLICY_ALLOW,
+    COERCION_STRICT,
+    COERCION_LAX,
+    MODE_REQUIRED,
+    MODE_OPTIONAL,
+    MODE_OPTIONAL_NULLABLE,
+    ValidationResult,
+    CODE_INVALID_PROTOBUF,
+    validate_csv,
+)
+from errors import FieldError, CODE_RECURSION_LIMIT, CODE_INVALID_JSON, CODE_OUT_OF_RANGE
+from fields import MODE_REQUIRED_NULLABLE, UnknownPolicy as FieldsUnknownPolicy
+from protobuf_adapter import WIRE_STRING, ProtoMapping
+
+def _policy_tag(p: UnknownPolicy) -> str:
+    match p:
+        case UnknownPolicy.Forbid:
+            return "forbid"
+        case UnknownPolicy.Ignore:
+            return "ignore"
+        case UnknownPolicy.Allow:
+            return "allow"
+
+def _coercion_tag(c: CoercionMode) -> str:
+    match c:
+        case CoercionMode.Strict:
+            return "strict"
+        case CoercionMode.Lax:
+            return "lax"
+
+def _presence_tag(m: PresenceMode) -> str:
+    match m:
+        case PresenceMode.Required:
+            return "required"
+        case PresenceMode.RequiredNullable:
+            return "required_nullable"
+        case PresenceMode.Optional:
+            return "optional"
+        case PresenceMode.OptionalNullable:
+            return "optional_nullable"
+
+def _make_deep_json(depth: int) -> str:
+    s: str = "{\"kind\":\"leaf\"}"
+    i: int = 0
+    while i < depth:
+        s = "{\"a\":" + s + "}"
+        i = i + 1
+    return s
+
+def test_flat_enums_and_fluent_ergonomics() -> None:
+    s: Schema = Schema("EnumConfig").with_policy(FieldsUnknownPolicy.Ignore).with_coercion(CoercionMode.Lax)
+    _ = s.field_int("count").with_presence(PresenceMode.Required)
+    _ = s.field_str("nick").with_presence(PresenceMode.OptionalNullable)
+
+    nox.test.assert_eq_int(s.policy, POLICY_IGNORE, "with_policy(Ignore) maps to POLICY_IGNORE")
+    nox.test.assert_eq_int(s.coercion, COERCION_LAX, "with_coercion(Lax) maps to COERCION_LAX")
+    nox.test.assert_eq_str(_policy_tag(s.unknown_policy()), "ignore", "unknown_policy() returns Ignore")
+    nox.test.assert_eq_str(_coercion_tag(s.coercion_mode()), "lax", "coercion_mode() returns Lax")
+    nox.test.assert_eq_str(_presence_tag(s.require_field("count").presence_mode()), "required", "count is Required")
+    nox.test.assert_eq_str(_presence_tag(s.require_field("nick").presence_mode()), "optional_nullable", "nick is OptionalNullable")
+
+    r_ok: ValidationResult = s.validate_json("{\"count\": \"42\", \"nick\": null, \"ignored_extra\": true}")
+    nox.test.assert_true(r_ok.is_valid, "lax coercion + Ignore policy accepts string int, null, extra field")
+    nox.test.assert_eq_int(r_ok.data.get_int("count"), 42, "coerced int matches")
+    nox.test.assert_true(r_ok.data.is_null("nick"), "nullable optional field recorded as null")
+
+    # Exercise assert_false (Nox v2.2.63) and Allow/Forbid round-trip
+    _ = s.with_policy(UnknownPolicy.Allow).with_coercion(CoercionMode.Strict)
+    nox.test.assert_eq_str(_policy_tag(s.unknown_policy()), "allow", "unknown_policy() returns Allow")
+    nox.test.assert_eq_str(_coercion_tag(s.coercion_mode()), "strict", "coercion_mode() returns Strict")
+    r_bad: ValidationResult = s.validate_json("{\"count\": \"42\"}")
+    nox.test.assert_false(r_bad.is_valid, "Strict mode rejects string for int")
+
+    _ = s.with_policy(UnknownPolicy.Forbid)
+    nox.test.assert_eq_str(_policy_tag(s.unknown_policy()), "forbid", "unknown_policy() returns Forbid")
+    nox.test.assert_eq_int(MODE_REQUIRED_NULLABLE, 1, "fields facade MODE_REQUIRED_NULLABLE accessible")
+    nox.test.assert_eq_int(POLICY_FORBID, 0, "POLICY_FORBID preserved")
+    nox.test.assert_eq_int(POLICY_ALLOW, 2, "POLICY_ALLOW preserved")
+    nox.test.assert_eq_int(COERCION_STRICT, 0, "COERCION_STRICT preserved")
+    nox.test.assert_eq_int(MODE_REQUIRED, 0, "MODE_REQUIRED preserved")
+    nox.test.assert_eq_int(MODE_OPTIONAL, 2, "MODE_OPTIONAL preserved")
+    nox.test.assert_eq_int(MODE_OPTIONAL_NULLABLE, 3, "MODE_OPTIONAL_NULLABLE preserved")
+
+def test_json_depth_limit_classification() -> None:
+    deep_json: str = _make_deep_json(35)
+    s: Schema = Schema("DepthTest")
+    _ = s.field_str("kind")
+
+    r_deep: ValidationResult = s.validate_json(deep_json)
+    nox.test.assert_false(r_deep.is_valid, "35-level nested JSON is rejected")
+    nox.test.assert_eq_str(r_deep.errors[0].code, CODE_RECURSION_LIMIT, "Schema.validate_json classifies >32 JSON nesting depth as recursion_limit_exceeded")
+
+    r_bad: ValidationResult = s.validate_json("{bad")
+    nox.test.assert_false(r_bad.is_valid, "Malformed JSON is rejected")
+    nox.test.assert_eq_str(r_bad.errors[0].code, CODE_INVALID_JSON, "Malformed JSON keeps invalid_json code")
+
+    leaf: Schema = Schema("Leaf")
+    _ = leaf.field_str("kind")
+    u: UnionSchema = UnionSchema("DepthUnion", "kind")
+    _ = u.variant("leaf", leaf)
+
+    ru_deep: ValidationResult = u.validate_json(deep_json)
+    nox.test.assert_false(ru_deep.is_valid, "UnionSchema rejects 35-level nested JSON")
+    nox.test.assert_eq_str(ru_deep.errors[0].code, CODE_RECURSION_LIMIT, "UnionSchema.validate_json classifies >32 depth as recursion_limit_exceeded")
+
+    ru_bad: ValidationResult = u.validate_json("{bad")
+    nox.test.assert_false(ru_bad.is_valid, "UnionSchema rejects malformed JSON")
+    nox.test.assert_eq_str(ru_bad.errors[0].code, CODE_INVALID_JSON, "UnionSchema keeps invalid_json for malformed JSON")
+
+def test_bigint_cmp_decimal_and_unicode_fastpaths() -> None:
+    s: Schema = Schema("FinanceUnicode")
+    _ = s.field_bigint("id_incl").min_big(nox.bigint.parse("100000000000000000000")).max_big(nox.bigint.parse("100000000000000000010"))
+    _ = s.field_bigint("id_excl").gt_big(nox.bigint.parse("10")).lt_big(nox.bigint.parse("20"))
+    _ = s.field_decimal("price").min_dec(nox.decimal.parse("0.01")).max_dec(nox.decimal.parse("999.99")).decimal_places(2)
+    _ = s.field_str("label").unicode_normalize("NFC").strip()
+
+    raw_ok: str = "{\"id_incl\":\"100000000000000000005\",\"id_excl\":\"15\",\"price\":\"123.45\",\"label\":\"  Cafe\\u0301  \"}"
+    r_ok: ValidationResult = s.validate_json(raw_ok)
+    nox.test.assert_true(r_ok.is_valid, "Inclusive/exclusive BigInt bounds, Decimal, and Unicode NFC pass")
+    nox.test.assert_eq_str(r_ok.data.get_bigint("id_incl").to_str(), "100000000000000000005", "BigInt value matches")
+    nox.test.assert_true(r_ok.data.get_decimal("price") == nox.decimal.parse("123.45"), "Decimal value matches")
+    nox.test.assert_eq_str(r_ok.data.get_str("label"), "Caf\u00e9", "Unicode NFC normalization composes combining accent")
+
+    raw_out: str = "{\"id_incl\":\"99999999999999999999\",\"id_excl\":\"10\",\"price\":\"100.00\",\"label\":\"ok\"}"
+    r_out: ValidationResult = s.validate_json(raw_out)
+    nox.test.assert_false(r_out.is_valid, "Out-of-bounds BigInt inclusive/exclusive bounds rejected")
+    nox.test.assert_eq_int(len(r_out.errors), 2, "Both BigInt bound errors emitted")
+    nox.test.assert_eq_str(r_out.errors[0].code, CODE_OUT_OF_RANGE, "Inclusive min_big emits out_of_range")
+    nox.test.assert_eq_str(r_out.errors[1].code, CODE_OUT_OF_RANGE, "Exclusive gt_big emits out_of_range")
+
+def test_embedded_nul_roundtrip_and_all_facades() -> None:
+    s: Schema = Schema("NulSafety")
+    _ = s.field_str("payload")
+    raw: str = "{\"payload\":\"a\\u0000b\"}"
+    r1: ValidationResult = s.validate_json(raw)
+    nox.test.assert_true(r1.is_valid, "JSON string with embedded NUL validates")
+    dumped: str = s.dump(r1.data)
+    r2: ValidationResult = s.validate_json(dumped)
+    nox.test.assert_true(r2.is_valid, "Dumped JSON with embedded NUL round-trips cleanly")
+    nox.test.assert_eq_int(nox.strings.byte_len(r2.data.get_str("payload")), 3, "Embedded NUL byte length preserved across dump/parse")
+
+    # Verify __all__ public facade exports across adapters
+    csv_schema: Schema = Schema("CsvRow")
+    _ = csv_schema.field_str("name")
+    csv_res: list[ValidationResult] = validate_csv(csv_schema, "name\nAlice\n")
+    nox.test.assert_eq_int(len(csv_res), 1, "validate_csv via noxen facade works")
+    nox.test.assert_true(csv_res[0].is_valid, "CSV row valid via facade")
+    nox.test.assert_eq_str(WIRE_STRING, "string", "protobuf_adapter __all__ export intact")
+    nox.test.assert_eq_str(CODE_INVALID_PROTOBUF, "invalid_protobuf", "noxen __all__ re-exports CODE_INVALID_PROTOBUF")
+    pm: ProtoMapping = ProtoMapping(csv_schema).auto_tags()
+    nox.test.assert_eq_int(len(pm.specs), 1, "ProtoMapping accessible with __all__ enabled")
+
+test_flat_enums_and_fluent_ergonomics()
+test_json_depth_limit_classification()
+test_bigint_cmp_decimal_and_unicode_fastpaths()
+test_embedded_nul_roundtrip_and_all_facades()
+print("NOXEN_RESULT_JSON:{\"test\":\"nox_2_2_194_features\",\"valid\":true,\"flat_enums\":true,\"depth_classified\":true,\"bigint_cmp\":true,\"nul_safe\":true}")
+print("nox_2_2_194_features_test passed")

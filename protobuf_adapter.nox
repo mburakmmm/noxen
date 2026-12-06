@@ -20,6 +20,28 @@ from core import ValidatedData, ValidationResult, Result, ValidationOutcome
 from errors import FieldError, ValidationError, CODE_INVALID_PROTOBUF, CODE_EXTRA_FIELD, CODE_RECURSION_LIMIT, CODE_TYPE_MISMATCH
 from models import ModelSchema
 
+__all__: list[str] = [
+    "WIRE_DEFAULT",
+    "WIRE_VARINT",
+    "WIRE_SINT",
+    "WIRE_FIXED64",
+    "WIRE_FIXED32",
+    "WIRE_SFIXED32",
+    "WIRE_DOUBLE",
+    "WIRE_FLOAT32",
+    "WIRE_STRING",
+    "WIRE_BOOL",
+    "WIRE_DECIMAL",
+    "WIRE_BIGINT",
+    "WIRE_MESSAGE",
+    "MAX_PROTOBUF_PAYLOAD_BYTES",
+    "ProtoFieldSpec",
+    "ProtoMapping",
+    "encode_proto",
+    "decode_proto",
+    "ProtoModelAdapter",
+]
+
 WIRE_DEFAULT: str = "default"
 WIRE_VARINT: str = "varint"
 WIRE_SINT: str = "sint"

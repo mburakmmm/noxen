@@ -1,12 +1,12 @@
 # Compatibility Matrix & Environment Audit — Noxen
 
-> Status: Verified against `noxc 2.2.38` on Darwin arm64 (LLVM & QBE backends, plus `wasm32-wasi` core check/build). Linux and Windows CI runners configured at `v2.2.38`.
+> Status: Verified against `noxc 2.2.194` on Darwin arm64 (LLVM & QBE backends, plus `wasm32-wasi` core check/build). Linux, macOS, and Windows CI runners configured at `v2.2.194`.
 
 ## 1. Toolchain & Runtime Baseline
 
 | Attribute | Verified Value | Evidence |
 |---|---|---|
-| Compiler version | `noxc 2.2.38` | `noxc --version` output |
+| Compiler version | `noxc 2.2.194` | `noxc --version` output |
 | Compiler path | `/Users/melihburakmemis/.nox-lang/bin/noxc` | `which noxc` |
 | Default backend | LLVM (`--backend llvm`) | `noxc --help` |
 | Fallback backend | QBE (`--backend qbe`) | `--target` / `-g` / freestanding |
@@ -203,5 +203,12 @@
 - **`nox.ip` Pure-Nox IP & SSRF Validation**: Added `.ip()`, `.ipv4()`, `.ipv6()`, and `.ip_global()` (plus `@field_format` equivalents and `CODE_INVALID_IP`) backed by `nox.ip`, rejecting octal/abbreviated forms (`010.0.0.1`, `127.1`), zone IDs, and private/loopback/metadata IP ranges on `ip-global` fields (`wasm32-wasi` compatible).
 - **Opt-In `__all__` API Encapsulation Finding (`noxc 2.2.38`)**: Nox `2.2.5+` enforces `__all__` at compile time across modules exporting top-level functions, classes, and enums (`core.nox`, `validators.nox`, `serialization.nox`, `models.nox`, `http_adapter.nox`, `db_adapter.nox`, `yyjson_adapter.nox`, `pcre2_adapter.nox`). However, in `noxc 2.2.38`, `__all__` validation rejects non-function/non-class constants (`CODE_*`, `POLICY_*`, `MODE_*`, `WIRE_*`), while external `from m import CONST` checks against `__all__` if `__all__` is defined. Therefore constant-exporting modules (`errors.nox`, `schema.nox`, `csv_adapter.nox`, `protobuf_adapter.nox`) intentionally omit `__all__` until compiler support is extended to module constants.
 - **Language Ergonomics & Concurrency**: Adopted `type ValidatorFn = (ValidatedData) -> list[FieldError]` (`v2.2.22`), scalar `match` (`v2.2.37`) in `@field_format` decorator resolution, multiline `from ... import (...)` (`v2.1.195`), and verified concurrent multi-task schema validation (`tests/integration/concurrent_validation_test.nox`) leveraging Nox `2.2.25` multi-worker runtime hardening.
+
+## 11. Nox 2.2.39 – 2.2.194 Adoption: Flat Enums, Complete `__all__`, Depth Classification & Fast Paths (v0.13.0)
+
+- **Zero-Allocation Flat Enums (`v2.2.61`)**: `UnknownPolicy`, `CoercionMode`, and `PresenceMode` are compiled as scalar tags with zero heap allocation, exposed alongside backwards-compatible `POLICY_*`/`COERCION_*`/`MODE_*` integer constants and fluent helpers (`Schema.with_policy`, `Schema.with_coercion`, `Field.with_presence`, `unknown_policy`, `coercion_mode`, `presence_mode`).
+- **Complete `__all__` Enforcement Across Constants & Facades (`v2.2.63`)**: Nox `2.2.63+` supports module-level variables, constants, and `from ... import ...` facade re-exports inside `__all__`. `errors.nox`, `schema.nox`, `fields.nox`, `csv_adapter.nox`, `protobuf_adapter.nox`, and top-level facade `noxen.nox` now all enforce explicit compile-time `__all__` public API boundaries.
+- **Explicit JSON Nesting Depth Error Classification (`v2.2.152`)**: `Schema.validate_json` and `UnionSchema.validate_json` inspect `nox.json.parse` nesting depth limit errors (> 32 levels) and map them to `CODE_RECURSION_LIMIT` instead of generic `CODE_INVALID_JSON`.
+- **Runtime & Stdlib Performance/Correctness Improvements**: `_validate_bigint_value` uses `BigInt.cmp` (`v2.2.158`) directly; Noxen inherits `Decimal`/`BigInt` (`v2.2.158`), `nox.unicode` quick-check normalization (`v2.2.155`), embedded-NUL `str.join` safety (`v2.2.190`), and list handle/memory runtime fixes (`v2.2.43`, `v2.2.50`, `v2.2.143`) verified via `tests/unit/nox_2_2_194_features_test.nox`.
 
 

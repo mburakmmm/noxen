@@ -5,7 +5,7 @@
 [![CI](https://github.com/mburakmmm/noxen/actions/workflows/ci.yml/badge.svg)](https://github.com/mburakmmm/noxen/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mburakmmm/noxen?color=007ec6&label=release)](https://github.com/mburakmmm/noxen/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Nox Toolchain](https://img.shields.io/badge/noxc-2.2.38+-00bcd4.svg)](https://noxlang.com)
+[![Nox Toolchain](https://img.shields.io/badge/noxc-2.2.194+-00bcd4.svg)](https://noxlang.com)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20WASM-success.svg)](https://github.com/mburakmmm/noxen/actions)
 [![JSON Schema](https://img.shields.io/badge/JSON%20Schema-Draft%202020--12-792ee5.svg)](https://json-schema.org)
 
@@ -75,7 +75,7 @@
 
 ## Minimum Requirements
 
-* **Compiler**: `noxc 2.2.38` or newer
+* **Compiler**: `noxc 2.2.194` or newer
 * **Backend**: LLVM (default) or QBE (`wasm32-wasi` supported for core `noxen`)
 * **Platform**: macOS (ARM64/x64), Linux (x64/ARM64), Windows (x64), WebAssembly (`wasm32-wasi` for core)
 
@@ -83,7 +83,8 @@
 
 * **Zero-Allocation Tape Validation (`nox.json.pos_*`)**: Validates parsed JSON trees via `Schema._validate_pos_ext` and `UnionSchema.validate_pos_at` without allocating intermediate `JsonValue` wrappers across objects and arrays.
 * **IPv4 / IPv6 & SSRF-Safe Global IP Validation (`nox.ip`)**: `.ip()`, `.ipv4()`, `.ipv6()`, `.ip_global()`, and `@field_format` equivalents reject private/loopback/metadata/ambiguous IP bypasses while keeping core 100% WASM-compatible.
-* **Compile-Time `__all__` API Hygiene & Concurrency**: Explicit `__all__` public export boundaries on function/class modules and verified concurrent `spawn`/`Channel` validation safety.
+* **Compile-Time `__all__` API Hygiene & Concurrency**: Explicit `__all__` public export boundaries across every Noxen core, adapter, constant, and facade module (`v2.2.63+`), plus verified concurrent `spawn`/`Channel` validation safety.
+* **Zero-Allocation Flat Enums & Fluent Ergonomics (`noxc 2.2.194`)**: `UnknownPolicy`, `CoercionMode`, and `PresenceMode` scalar enums (`Schema.with_policy`, `Schema.with_coercion`, `Field.with_presence`), `CODE_RECURSION_LIMIT` classification for >32-level `nox.json.parse` nesting rejections, and `BigInt.cmp` / `Decimal` / `Unicode` fast paths.
 
 * **Full 64-Bit Integers + `.safe_int53()`**: Lossless `int64` JSON integer decoding (`nox.json.as_int`) with opt-in IEEE-754 53-bit JavaScript interoperability check.
 * **Exact `Decimal` & `BigInt` Support**: Fixed-decimal arithmetic (`decimal_places`, `max_digits`, exact bounds) and arbitrary-precision `BigInt` fields across validation, serialization, and Draft 2020-12 schema generation.

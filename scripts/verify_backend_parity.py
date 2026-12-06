@@ -82,6 +82,10 @@ TARGETS = [
         "path": "tests/unit/ip_formats_test.nox",
         "expected_markers": 1,
     },
+    {
+        "path": "tests/unit/nox_2_2_194_features_test.nox",
+        "expected_markers": 1,
+    },
 ]
 
 MARKER = "NOXEN_RESULT_JSON:"

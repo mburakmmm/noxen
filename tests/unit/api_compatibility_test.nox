@@ -17,9 +17,9 @@ from noxen import json_200, json_201, json_422
 from noxen import DbAdapter, row_to_validated_data
 import errors
 from errors import CODE_TYPE_MISMATCH, CODE_MISSING_FIELD, CODE_EXTRA_FIELD, CODE_OUT_OF_RANGE
-from errors import CODE_STRING_TOO_SHORT, CODE_STRING_TOO_LONG, CODE_PATTERN_MISMATCH, CODE_INVALID_FORMAT
-from errors import CODE_CUSTOM, CODE_NULL_NOT_ALLOWED, CODE_CHOICE_MISMATCH, CODE_INVALID_JSON
-from errors import CODE_MAX_ERRORS_EXCEEDED, CODE_MAX_DEPTH_EXCEEDED, CODE_ARRAY_TOO_SHORT, CODE_ARRAY_TOO_LONG
+from errors import CODE_STRING_TOO_SHORT, CODE_STRING_TOO_LONG, CODE_PATTERN_MISMATCH, CODE_INVALID_EMAIL
+from errors import CODE_CUSTOM, CODE_UNEXPECTED_NULL, CODE_CHOICE_MISMATCH, CODE_INVALID_JSON
+from errors import CODE_MAX_ERRORS_EXCEEDED, CODE_RECURSION_LIMIT, CODE_ARRAY_TOO_SHORT, CODE_ARRAY_TOO_LONG
 
 # 1. Verify Constant Contract
 nox.test.assert_eq_int(POLICY_FORBID, 0, "POLICY_FORBID contract stable (0)")
@@ -132,11 +132,19 @@ sd_mix.restore()
 nox.test.assert_true(not sd_mix.is_deleted, "SoftDeleteMixin.restore callable")
 
 # 9. Verify v0.10.0 - v0.12.0 Public Contracts
-from noxen import CODE_INVALID_CSV, CODE_INVALID_PROTOBUF, CODE_INVALID_TIMEZONE, CODE_INVALID_IP, UnionSchema, HttpModelAdapter, CsvModelAdapter, is_json_content_type, json_400, json_415, stream_csv, validate_csv, dump_csv
+from noxen import CODE_INVALID_CSV, CODE_INVALID_PROTOBUF, CODE_INVALID_TIMEZONE, CODE_INVALID_IP, UnionSchema, HttpModelAdapter, CsvModelAdapter, is_json_content_type, json_400, json_415, stream_csv, validate_csv, dump_csv, UnknownPolicy, CoercionMode, PresenceMode
 import core
 from core import ValidationOutcome
 import protobuf_adapter
 from protobuf_adapter import ProtoMapping, ProtoModelAdapter
+nox.test.assert_eq_str(CODE_INVALID_EMAIL, "invalid_email", "CODE_INVALID_EMAIL stable")
+nox.test.assert_eq_str(CODE_UNEXPECTED_NULL, "unexpected_null", "CODE_UNEXPECTED_NULL stable")
+nox.test.assert_eq_str(CODE_RECURSION_LIMIT, "recursion_limit_exceeded", "CODE_RECURSION_LIMIT stable")
+s_enum_compat: Schema = Schema("EnumCompat").with_policy(UnknownPolicy.Ignore).with_coercion(CoercionMode.Lax)
+_ = s_enum_compat.field_str("opt_note").with_presence(PresenceMode.OptionalNullable)
+nox.test.assert_true(s_enum_compat.unknown_policy() == UnknownPolicy.Ignore, "UnknownPolicy contract")
+nox.test.assert_true(s_enum_compat.coercion_mode() == CoercionMode.Lax, "CoercionMode contract")
+nox.test.assert_true(s_enum_compat.require_field("opt_note").presence_mode() == PresenceMode.OptionalNullable, "PresenceMode contract")
 nox.test.assert_eq_str(CODE_INVALID_CSV, "invalid_csv", "CODE_INVALID_CSV stable")
 nox.test.assert_eq_str(CODE_INVALID_PROTOBUF, "invalid_protobuf", "CODE_INVALID_PROTOBUF stable")
 nox.test.assert_eq_str(CODE_INVALID_TIMEZONE, "invalid_timezone", "CODE_INVALID_TIMEZONE stable")
@@ -158,5 +166,5 @@ nox.test.assert_true(matched_api, "ValidationOutcome match/case contract")
 pm_compat: ProtoMapping = ProtoMapping(auto_m.schema).auto_tags()
 nox.test.assert_eq_int(len(pm_compat.specs), 2, "ProtoMapping auto_tags contract")
 
-print("NOXEN_RESULT_JSON:{\"test\":\"api_compatibility\",\"symbols_verified\":73,\"valid\":true}")
+print("NOXEN_RESULT_JSON:{\"test\":\"api_compatibility\",\"symbols_verified\":76,\"valid\":true}")
 print("api_compatibility_test passed")
